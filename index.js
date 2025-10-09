@@ -60,7 +60,7 @@ const allowedOrigins = [
 	"http://localhost:5173",
 	"https://likethacheese.vercel.app",
 	"https://likethacheesedata-production.up.railway.app",
-	"https://www.likethacheese.com",
+	"https://mmontilt.vercel.app",
 ];
 
 app.use(
