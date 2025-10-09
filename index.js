@@ -1,20 +1,27 @@
-const express = require("express");
-const cors = require("cors");
-const dotenv = require("dotenv");
-const mongoose = require("mongoose");
-const jwt = require("jsonwebtoken");
-const bcrypt = require("bcryptjs");
-const cron = require("node-cron");
-const { drawWinnerAuto } = require("./controllers/gwsController"); // You create this
+import express from "express";
+import cors from "cors";
+import dotenv from "dotenv";
+import mongoose from "mongoose";
+import jwt from "jsonwebtoken";
+import bcrypt from "bcryptjs";
+import cron from "node-cron";
+import fetch from "node-fetch";
+
+import { drawWinnerAuto } from "./controllers/gwsController.js";
+import referralsRoute from "./routes/referrals.js";
+import gwsRoutes from "./routes/gwsRoutes.js";
+import slotCallRoutes from "./routes/slotCallRoutes.js";
+import { verifyToken, isAdmin } from "./middleware/auth.js";
+import { User } from "./models/User.js";
+import { SlotCall } from "./models/SlotCall.js";
+import GWS from "./models/GWS.js";
+
 dotenv.config();
-const GWS = require("./models/GWS");
-const fetch = (...args) =>
-	import("node-fetch").then(({ default: fetch }) => fetch(...args));
 
 const app = express();
 const PORT = 3000;
 
-// Schedule job to run every minute
+// 🕐 Schedule auto draw
 cron.schedule("* * * * *", async () => {
 	console.log("Running giveaway auto-draw job...");
 	const now = new Date();
@@ -26,7 +33,7 @@ cron.schedule("* * * * *", async () => {
 		}).populate("participants");
 
 		for (const gws of giveawaysToDraw) {
-			await drawWinnerAuto(gws); // call the helper above
+			await drawWinnerAuto(gws);
 			console.log(`Giveaway ${gws._id} winner drawn automatically.`);
 		}
 	} catch (err) {
@@ -34,7 +41,7 @@ cron.schedule("* * * * *", async () => {
 	}
 });
 
-// Logging Middleware
+// Logging middleware
 app.use((req, res, next) => {
 	console.log(`[${new Date().toISOString()}] ${req.method} ${req.url}`);
 	const originalSend = res.send;
@@ -48,7 +55,7 @@ app.use((req, res, next) => {
 	next();
 });
 
-// CORS Middleware
+// CORS setup
 const allowedOrigins = [
 	"http://localhost:5173",
 	"https://likethacheese.vercel.app",
@@ -58,14 +65,10 @@ const allowedOrigins = [
 
 app.use(
 	cors({
-		origin: function (origin, callback) {
-			// allow requests with no origin like curl or Postman
-			if (!origin) return callback(null, true);
-			if (allowedOrigins.includes(origin)) {
+		origin: (origin, callback) => {
+			if (!origin || allowedOrigins.includes(origin))
 				return callback(null, true);
-			} else {
-				return callback(new Error("CORS policy: This origin is not allowed"));
-			}
+			callback(new Error("CORS policy: This origin is not allowed"));
 		},
 		methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
 		allowedHeaders: ["Content-Type", "Authorization"],
@@ -75,29 +78,22 @@ app.use(
 
 app.use(express.json());
 
-// MongoDB Connection
+// MongoDB connect
 mongoose
 	.connect(process.env.MONGO_URI)
 	.then(() => console.log("✅ MongoDB connected"))
 	.catch((err) => console.error("❌ MongoDB connection error:", err));
 
-// Models
-const { User } = require("./models/User");
-const { SlotCall } = require("./models/SlotCall");
-
-// Middleware
-const { verifyToken, isAdmin } = require("./middleware/auth");
-
 // Routes
-const slotCallRoutes = require("./routes/slotCallRoutes");
+app.use("/api/referrals", referralsRoute);
+app.use("/api/slot-calls", slotCallRoutes);
+app.use("/api/gws", gwsRoutes);
 
-// Auth Routes
+// Auth endpoints
 app.post("/api/auth/register", async (req, res) => {
 	const { kickUsername, rainbetUsername, password, confirmPassword } = req.body;
-
-	if (password !== confirmPassword) {
+	if (password !== confirmPassword)
 		return res.status(400).json({ message: "Passwords do not match." });
-	}
 
 	const existing = await User.findOne({ kickUsername });
 	const existingRainbet = await User.findOne({ rainbetUsername });
@@ -113,7 +109,6 @@ app.post("/api/auth/register", async (req, res) => {
 
 app.post("/api/auth/login", async (req, res) => {
 	const { kickUsername, password } = req.body;
-
 	const user = await User.findOne({ kickUsername });
 	if (!user) return res.status(404).json({ message: "User not found." });
 
@@ -132,10 +127,7 @@ app.post("/api/auth/login", async (req, res) => {
 	});
 });
 
-// Slot Call Routes
-app.use("/api/slot-calls", slotCallRoutes);
-
-// Affiliates Route
+// Affiliates route
 app.get("/api/affiliates", async (req, res) => {
 	const { start_at, end_at } = req.query;
 
@@ -157,10 +149,6 @@ app.get("/api/affiliates", async (req, res) => {
 	}
 });
 
-const gwsRoutes = require("./routes/gwsRoutes");
-app.use("/api/gws", gwsRoutes);
-
-// Start Server
 app.listen(PORT, () =>
-	console.log(`✅ Server is running at http://localhost:${PORT}`)
+	console.log(`✅ Server running on http://localhost:${PORT}`)
 );
